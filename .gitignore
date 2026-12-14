@@ -64,6 +64,7 @@ bin/
 .choreo/tmp/
 
 *.md
+!doc/ENV_SECRETS.md
 *.txt
 *.sql
 
