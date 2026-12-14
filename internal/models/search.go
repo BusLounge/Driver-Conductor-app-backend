@@ -120,10 +120,10 @@ type BusFeatures struct {
 
 // PopularRoute represents a frequently searched route for quick selection
 type PopularRoute struct {
-	FromStopName string `json:"from_stop_name"`
-	ToStopName   string `json:"to_stop_name"`
-	RouteCount   int    `json:"route_count"`            // Number of routes available
-	SearchCount  *int   `json:"search_count,omitempty"` // How many times searched (from analytics)
+	FromStopName string `json:"from_stop_name" db:"from_stop_name"`
+	ToStopName   string `json:"to_stop_name" db:"to_stop_name"`
+	RouteCount   int    `json:"route_count" db:"route_count"`            // Number of routes available
+	SearchCount  *int   `json:"search_count,omitempty" db:"search_count"` // How many times searched (from analytics)
 }
 
 // StopAutocomplete represents a stop suggestion for autocomplete
