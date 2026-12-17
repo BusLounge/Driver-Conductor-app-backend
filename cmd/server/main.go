@@ -99,6 +99,13 @@ func main() {
 	permitRepository := database.NewRoutePermitRepository(db)
 	busRepository := database.NewBusRepository(db)
 
+	// Initialize report issues repository (for staff issue reporting)
+	reportIssuesRepo := database.NewReportIssuesRepository(db)
+
+	// Initialize bus fuel and maintenance repositories
+	busFuelLogRepo := database.NewBusFuelLogRepository(db)
+	busMaintenanceLogRepo := database.NewBusMaintenanceLogRepository(db)
+
 	// Initialize booking repository
 	bookingRepository := database.NewBookingRepository(db)
 
@@ -159,23 +166,16 @@ func main() {
 	if cfg.SMS.Mode == "production" {
 		logger.Info("Initializing Dialog SMS Gateway in production mode...")
 
-		// Choose gateway based on method
-		if cfg.SMS.Method == "url" {
-			logger.Info("Using Dialog URL method (GET request with esmsqk)")
-			urlGateway := sms.NewDialogURLGateway(cfg.SMS.ESMSQK, cfg.SMS.Mask, driverAppHash, passengerAppHash)
-			smsGateway = urlGateway
-		} else {
-			logger.Info("Using Dialog API v2 method (POST with authentication)")
-			apiGateway := sms.NewDialogGateway(sms.DialogConfig{
-				APIURL:           cfg.SMS.APIURL,
-				Username:         cfg.SMS.Username,
-				Password:         cfg.SMS.Password,
-				Mask:             cfg.SMS.Mask,
-				DriverAppHash:    driverAppHash,
-				PassengerAppHash: passengerAppHash,
-			})
-			smsGateway = apiGateway
-		}
+		logger.Info("Using Dialog API v2 method (POST with authentication)")
+		apiGateway := sms.NewDialogGateway(sms.DialogConfig{
+			APIURL:           cfg.SMS.APIURL,
+			Username:         cfg.SMS.Username,
+			Password:         cfg.SMS.Password,
+			Mask:             cfg.SMS.Mask,
+			DriverAppHash:    driverAppHash,
+			PassengerAppHash: passengerAppHash,
+		})
+		smsGateway = apiGateway
 
 		logger.Info("Dialog SMS Gateway initialized")
 	} else {
@@ -233,6 +233,20 @@ func main() {
 
 	// Initialize staff handler
 	staffHandler := handlers.NewStaffHandler(staffService, userRepository, staffRepository, scheduledTripRepo)
+
+	// Initialize staff wallet & payout handler (PayHere integration)
+	staffBankRepo := database.NewStaffBankRepository(sqlxDB.DB)
+	settlementRepo := database.NewSettlementRepository(sqlxDB.DB)
+	payhereService := services.NewPayHereService(cfg.PayHere, logger)
+	staffWalletHandler := handlers.NewStaffWalletHandler(staffBankRepo, staffRepository, payhereService, settlementRepo, sqlxDB.DB, logger)
+	logger.Info("💳 Staff Wallet & PayHere Payout system initialized")
+
+	// Initialize staff reporting handler (for issue reporting from driver/conductor app)
+	staffReportingHandler := handlers.NewStaffReportingHandler(reportIssuesRepo)
+
+	// Initialize bus fuel and maintenance handlers
+	busFuelLogHandler := handlers.NewBusFuelLogHandler(busFuelLogRepo, busMaintenanceLogRepo, staffRepository, busRepository)
+	busMaintenanceLogHandler := handlers.NewBusMaintenanceLogHandler(busMaintenanceLogRepo, staffRepository, busRepository)
 
 	// Initialize active trip service and handler (for Start Trip / End Trip / Location tracking)
 	logger.Info("🚌 Initializing Active Trip tracking system...")
@@ -400,7 +414,7 @@ func main() {
 		busOwnerRouteRepo,
 		logger,
 	)
-	staffBookingHandler := handlers.NewStaffBookingHandler(appBookingRepo)
+	staffBookingHandler := handlers.NewStaffBookingHandler(appBookingRepo, activeTripService)
 	logger.Info("✓ App booking system initialized")
 
 	// ============================================================================
@@ -446,6 +460,11 @@ func main() {
 	intentExpirationService := services.NewIntentExpirationService(bookingIntentRepo, logger)
 	intentExpirationService.Start()
 	defer intentExpirationService.Stop()
+
+	// Start background job for license expiry notifications
+	licenseCronService := services.NewLicenseCronService(staffRepository, notificationService)
+	licenseCronService.Start()
+	defer licenseCronService.Stop()
 
 	// Initialize Gin router
 	router := gin.New()
@@ -623,6 +642,7 @@ func main() {
 				staffProtected.GET("/profile", staffHandler.GetProfile)
 				staffProtected.PUT("/profile", staffHandler.UpdateProfile)
 				staffProtected.GET("/my-trips", staffHandler.GetMyTrips)
+				staffProtected.GET("/trip-history", staffHandler.GetTripHistory)
 
 				// Active Trip routes (Start Trip / End Trip / Location tracking)
 				logger.Info("🚌 Registering Active Trip routes...")
@@ -634,7 +654,52 @@ func main() {
 				staffProtected.PUT("/trips/:id/passengers", activeTripHandler.UpdatePassengerCount)
 				staffProtected.GET("/trips/:id/bookings", staffBookingHandler.GetTripBookings)
 				logger.Info("✓ Active Trip routes registered")
+
+				// Staff Issue Reporting routes
+				logger.Info("📋 Registering Staff Reporting routes...")
+				staffProtected.POST("/reporting", staffReportingHandler.ReportIssue)
+				staffProtected.GET("/reporting/my-reports", staffReportingHandler.GetMyReports)
+				staffProtected.GET("/reporting/trip/:tripId", staffReportingHandler.GetReportsByTrip)
+				staffProtected.GET("/reporting/:id", staffReportingHandler.GetReportByID)
+				logger.Info("✓ Staff Reporting routes registered")
+
+				// Staff Bank Details & Wallet Payout routes (PayHere integration)
+				logger.Info("💳 Registering Staff Wallet & Payout routes...")
+				staffProtected.GET("/bank-details", staffWalletHandler.GetBankDetails)
+				staffProtected.POST("/bank-details", staffWalletHandler.SaveBankDetails)
+				staffProtected.POST("/wallet/payout", staffWalletHandler.RequestPayout)
+
+				// Staff Settlements & 14-Day Cycle routes (Admin commissions integration)
+				staffProtected.GET("/wallet/status", staffWalletHandler.GetWalletStatus)
+				staffProtected.GET("/settlements/pending", staffWalletHandler.GetPendingSettlements)
+				staffProtected.GET("/wallet/transactions", staffWalletHandler.GetWalletTransactions)
+				staffProtected.POST("/settlements/special-request", staffWalletHandler.RequestSpecialPayout)
+				logger.Info("✓ Staff Wallet, Payout & Settlement routes registered")
+
+				// Staff Bus Fuel & Maintenance routes
+				logger.Info("⛽ Registering Staff Bus Fuel & Maintenance routes...")
+				staffProtected.GET("/buses", busFuelLogHandler.GetMyBuses)
+				staffProtected.POST("/fuel-logs", busFuelLogHandler.CreateFuelLog)
+				staffProtected.GET("/fuel-logs", busFuelLogHandler.GetMyFuelLogs)
+				staffProtected.GET("/fuel-logs/:id", busFuelLogHandler.GetFuelLogByID)
+				staffProtected.DELETE("/fuel-logs/:id", busFuelLogHandler.DeleteFuelLog)
+				staffProtected.POST("/maintenance-logs", busMaintenanceLogHandler.CreateMaintenanceLog)
+				staffProtected.GET("/maintenance-logs", busMaintenanceLogHandler.GetMyMaintenanceLogs)
+				staffProtected.GET("/maintenance-logs/:id", busMaintenanceLogHandler.GetMaintenanceLogByID)
+				staffProtected.DELETE("/maintenance-logs/:id", busMaintenanceLogHandler.DeleteMaintenanceLog)
+				staffProtected.GET("/vehicle-summary", busFuelLogHandler.GetVehicleSummary)
+				logger.Info("✓ Staff Bus Fuel & Maintenance routes registered")
 			}
+		}
+
+		// Mobile Wallet & Settlements routes (Admin Mobile App API Spec matching)
+		mobileAPI := router.Group("/api/mobile")
+		mobileAPI.Use(middleware.AuthMiddleware(jwtService))
+		{
+			mobileAPI.GET("/wallet/status", staffWalletHandler.GetWalletStatus)
+			mobileAPI.GET("/settlements/pending", staffWalletHandler.GetPendingSettlements)
+			mobileAPI.GET("/wallet/transactions", staffWalletHandler.GetWalletTransactions)
+			mobileAPI.POST("/settlements/special-request", staffWalletHandler.RequestSpecialPayout)
 		}
 
 		// Bus Owner routes (all protected)
@@ -733,6 +798,8 @@ func main() {
 			uploads.POST("/lounge-owner/:user_id/nic/:side", storageHandler.UploadManagerNICImage)
 			logger.Info("  ✅ POST /api/v1/uploads/lounge-special-packages/:lounge_id/image")
 			uploads.POST("/lounge-special-packages/:lounge_id/image", storageHandler.UploadSpecialPackageImage)
+			logger.Info("  ✅ POST /api/v1/uploads/staff/:user_id/license/:side")
+			uploads.POST("/staff/:user_id/license/:side", storageHandler.UploadStaffLicenseImage)
 			logger.Info("  ✅ POST /api/v1/uploads/image/delete")
 			uploads.POST("/image/delete", storageHandler.DeleteImage)
 		}

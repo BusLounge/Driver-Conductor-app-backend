@@ -35,6 +35,7 @@ run_test() {
     local endpoint=$2
     local method=$3
     local data=$4
+    local expected_status=${5:-2xx}
 
     TESTS_RUN=$((TESTS_RUN + 1))
     echo -e "${YELLOW}Test $TESTS_RUN:${NC} $test_name"
@@ -55,11 +56,20 @@ run_test() {
     echo "Response:"
     echo "$body" | jq '.' 2>/dev/null || echo "$body"
 
-    if [ "$http_code" -ge 200 ] && [ "$http_code" -lt 300 ]; then
+    local passed=false
+    if [ "$expected_status" == "2xx" ]; then
+        if [ "$http_code" -ge 200 ] && [ "$http_code" -lt 300 ]; then
+            passed=true
+        fi
+    elif [ "$http_code" == "$expected_status" ]; then
+        passed=true
+    fi
+
+    if [ "$passed" == "true" ]; then
         echo -e "${GREEN}✓ PASSED${NC}"
         TESTS_PASSED=$((TESTS_PASSED + 1))
     else
-        echo -e "${RED}✗ FAILED${NC}"
+        echo -e "${RED}✗ FAILED (expected $expected_status, got $http_code)${NC}"
         TESTS_FAILED=$((TESTS_FAILED + 1))
     fi
 
@@ -155,7 +165,8 @@ run_test \
     "POST" \
     '{
         "from": "Colombo Fort"
-    }'
+    }' \
+    "400"
 
 # ============================================================================
 # Test 10: Search with Same Origin and Destination
@@ -167,7 +178,8 @@ run_test \
     '{
         "from": "Colombo Fort",
         "to": "Colombo Fort"
-    }'
+    }' \
+    "400"
 
 # ============================================================================
 # Test Results Summary
