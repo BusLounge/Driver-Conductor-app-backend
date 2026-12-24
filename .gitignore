@@ -67,6 +67,7 @@ bin/
 !doc/ENV_SECRETS.md
 *.txt
 *.sql
+!migrations/*.sql
 
 dbINFOScripts/
 doc/Transport_Platform_SOP.docx
