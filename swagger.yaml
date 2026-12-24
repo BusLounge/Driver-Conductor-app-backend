@@ -119,6 +119,8 @@ tags:
   description: Lounge special package management and details
 - name: Wallet & Settlements
   description: Driver/Conductor wallet status, pending trip commission settlements, transaction history, and early payout requests
+- name: Special Assistance
+  description: Bus-scoped Special Assistance request reads, status updates, and audit history for assigned drivers and conductors
 paths:
   /api/mobile/wallet/status:
     get:
@@ -283,6 +285,185 @@ paths:
                   status:
                     type: string
                     example: success
+  /api/v1/staff/wallet/status:
+    get:
+      summary: Get Staff Wallet Balance & Tracker Status
+      description: Retrieves the authenticated driver or conductor's current wallet balance and progress towards their next 14-day payout.
+      operationId: getStaffWalletStatus
+      tags:
+      - Wallet & Settlements
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Wallet balance and tracker status retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  wallet_balance:
+                    type: number
+                    example: 15000.00
+                  currency:
+                    type: string
+                    example: LKR
+                  payout_tracker:
+                    type: object
+                    properties:
+                      days_accumulated:
+                        type: integer
+                        example: 5
+                      frequency_days:
+                        type: integer
+                        example: 14
+                      next_expected_payout_date:
+                        type: string
+                        format: date-time
+                        example: '2026-10-16T00:00:00Z'
+                      total_pending_amount:
+                        type: number
+                        example: 4500.00
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/staff/settlements/pending:
+    get:
+      summary: Get Staff Pending Earnings (Upcoming Payout)
+      description: Retrieves individual trip commissions currently waiting in the 14-day holding period for the authenticated staff member.
+      operationId: getStaffPendingSettlements
+      tags:
+      - Wallet & Settlements
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: List of pending settlements
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total_pending:
+                    type: number
+                    example: 4500.00
+                  earnings:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        earning_date:
+                          type: string
+                          format: date-time
+                        reference_type:
+                          type: string
+                          example: bus_trip
+                        net_amount:
+                          type: number
+                          example: 1500.00
+                        status:
+                          type: string
+                          example: pending
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/staff/wallet/transactions:
+    get:
+      summary: Get Staff Wallet Transaction History
+      description: Retrieves paginated wallet deposit and withdrawal history for the authenticated driver or conductor.
+      operationId: getStaffWalletTransactions
+      tags:
+      - Wallet & Settlements
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 1
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 20
+      responses:
+        '200':
+          description: Paginated transaction history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  transactions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        transaction_id:
+                          type: string
+                        date:
+                          type: string
+                          format: date-time
+                        type:
+                          type: string
+                          example: credit
+                        description:
+                          type: string
+                          example: 14-Day Payout Batch
+                        amount:
+                          type: number
+                          example: 12500.00
+                        balance_after:
+                          type: number
+                          example: 12500.00
+                  pagination:
+                    type: object
+                    properties:
+                      current_page:
+                        type: integer
+                        example: 1
+                      total_pages:
+                        type: integer
+                        example: 1
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/staff/settlements/special-request:
+    post:
+      summary: Request Staff Early Payout
+      description: Request an early payout before the 14-day settlement cycle ends.
+      operationId: requestStaffSpecialPayout
+      tags:
+      - Wallet & Settlements
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Special payout requested successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Special payout requested successfully. Funds will be deposited in the next 24 hours.
+                  status:
+                    type: string
+                    example: success
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /health:
     get:
       summary: Health check endpoint
@@ -328,6 +509,39 @@ paths:
                   error:
                     type: string
                     example: database connection failed
+  /api/v1/ws/call:
+    get:
+      summary: WebRTC call signaling WebSocket
+      description: Upgrades the HTTP connection to a WebSocket for WebRTC call signaling between peers in a room.
+      operationId: handleCallWebSocket
+      tags:
+      - Active Trips
+      security: []
+      parameters:
+      - name: room_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: Signaling room identifier
+      - name: client_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: Unique caller/callee client identifier
+      - name: role
+        in: query
+        required: false
+        schema:
+          type: string
+          default: peer
+        description: Peer role label inside the signaling room
+      responses:
+        '101':
+          description: Switching Protocols - WebSocket signaling connection established
+        '400':
+          description: Missing required room_id or client_id query parameter
   /api/v1/debug/headers:
     get:
       summary: Debug request headers and IP detection
@@ -2855,6 +3069,26 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/staff/buses:
+    get:
+      summary: List buses available to staff
+      description: Returns buses assigned to the authenticated driver/conductor (via active trips, scheduled trips, or employer), falling back to active buses.
+      operationId: getStaffBuses
+      tags:
+      - Staff Fuel & Maintenance
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: List of buses
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Bus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/v1/staff/fuel-logs:
     post:
       summary: Create fuel refill log
@@ -3342,6 +3576,36 @@ paths:
                     example: Staff profile not found
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/staff/trips/{id}/active:
+    get:
+      summary: Get active trip by ID (staff)
+      description: Retrieves an active trip record by its active trip UUID for authenticated staff.
+      operationId: getStaffActiveTripById
+      tags:
+      - Staff Active Trip
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Active trip UUID
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Active trip retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveTrip'
+        '400':
+          description: Active trip ID is required
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Active trip or staff profile not found
   /api/v1/staff/trips/my-active:
     get:
       summary: Get staff's current active trip
@@ -5828,6 +6092,81 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/uploads/staff/{user_id}/license/{side}:
+    post:
+      summary: Upload staff driver/conductor license image
+      description: Upload the front or back image of a staff member's license to Cloudinary (`multipart/form-data` with field `image`). Only the authenticated user matching `user_id` may upload.
+      operationId: uploadStaffLicenseImage
+      tags:
+      - Uploads
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Authenticated staff user UUID
+      - name: side
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+          - front
+          - back
+        description: License image side (`front` or `back`)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - image
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: License image file to upload
+      responses:
+        '200':
+          description: Image uploaded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                    format: uri
+                  public_id:
+                    type: string
+                  asset_id:
+                    type: string
+                  entity:
+                    type: string
+                    example: staff_license
+                  user_id:
+                    type: string
+                    format: uuid
+                  side:
+                    type: string
+                    enum:
+                    - front
+                    - back
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          description: Storage service unavailable
   /api/v1/uploads/lounge-special-packages/{lounge_id}/image:
     post:
       summary: Upload a lounge special package image
@@ -12179,6 +12518,92 @@ paths:
           $ref: '#/components/responses/AccountNotVerifiedError'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/permits/{id}/trip-schedules:
+    get:
+      summary: Get trip schedules for a permit
+      description: Retrieves all trip schedules associated with the specified route permit for the authenticated bus owner.
+      operationId: getTripSchedulesByPermit
+      tags:
+      - Permits
+      - Trip Schedules
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Route permit UUID
+      responses:
+        '200':
+          description: Trip schedules retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TripSchedule'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Permit or bus owner profile not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/permits/{id}/scheduled-trips:
+    get:
+      summary: Get scheduled trips for a permit
+      description: Retrieves scheduled trips for a route permit within the required `start_date` and `end_date` range (`YYYY-MM-DD`).
+      operationId: getScheduledTripsByPermit
+      tags:
+      - Permits
+      - Scheduled Trips
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Route permit UUID
+      - name: start_date
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+        example: '2026-12-01'
+      - name: end_date
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+        example: '2026-12-31'
+      responses:
+        '200':
+          description: Scheduled trips retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ScheduledTrip'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Permit or bus owner profile not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/permits/{permitId}/route-details:
     get:
       summary: Get route details with polyline and stops
@@ -12757,6 +13182,75 @@ paths:
           $ref: '#/components/responses/AccountNotVerifiedError'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    delete:
+      summary: Delete trip schedule
+      description: Delete an existing trip schedule owned by the authenticated verified bus owner.
+      operationId: deleteTripSchedule
+      tags:
+      - Trip Schedules
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Schedule deleted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Schedule deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Schedule or bus owner profile not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/trip-schedules/{id}/deactivate:
+    post:
+      summary: Deactivate trip schedule
+      description: Deactivates an existing trip schedule owned by the authenticated bus owner.
+      operationId: deactivateTripSchedule
+      tags:
+      - Trip Schedules
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Schedule deactivated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Schedule deactivated successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Schedule or bus owner profile not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/scheduled-trips:
     get:
       summary: Get scheduled trips by date range
@@ -12946,6 +13440,53 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/AccountNotVerifiedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/scheduled-trips/{id}/cancel:
+    post:
+      summary: Cancel a scheduled trip
+      description: Cancels a scheduled trip owned by the authenticated verified bus owner.
+      operationId: cancelScheduledTrip
+      tags:
+      - Scheduled Trips
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  example: Vehicle maintenance required
+      responses:
+        '200':
+          description: Trip cancelled successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Trip cancelled successfully
+        '400':
+          description: Trip cannot be cancelled or invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Trip or bus owner profile not found
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/scheduled-trips/{id}/publish:
@@ -15518,6 +16059,225 @@ paths:
                     allOf:
                     - $ref: '#/components/schemas/LoungeBookingDriverAssignment'
                     nullable: true
+  /api/v1/scheduled-trips/{id}/assistance-requests:
+    get:
+      summary: List confirmed bus assistance requests for a scheduled trip
+      description: 'Returns confirmed bus special assistance requests for a scheduled trip, joined strictly on final `bus_booking_seats.id` and `scheduled_trip_id`.
+
+        Only verified, currently employed drivers or conductors assigned to the trip (using live `active_trips` assignment when present) may access this endpoint. Drivers receive empty `allowed_actions` (read-only); conductors receive permitted next status transitions.'
+      operationId: getTripAssistanceRequests
+      tags:
+      - Special Assistance
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Scheduled trip UUID
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Confirmed bus assistance requests retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - scheduled_trip_id
+                - assistance_requests
+                - count
+                properties:
+                  scheduled_trip_id:
+                    type: string
+                    format: uuid
+                  assistance_requests:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AssistanceRequestDTO'
+                  count:
+                    type: integer
+                    example: 1
+        '400':
+          description: Invalid scheduled trip ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '401':
+          description: Unauthorized - Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '403':
+          description: Forbidden - Staff is not verified, not currently employed, or not assigned to this trip
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '404':
+          description: Scheduled trip not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+  /api/v1/assistance-requests/{id}/status:
+    patch:
+      summary: Update bus assistance request status
+      description: 'Atomically transitions a confirmed bus assistance request status (`requested` -> `acknowledged` -> `in_progress` -> `completed`, or `unable_to_assist` with a required reason) and appends an audit row in `assistance_status_events`.
+
+        Restricted to verified, currently employed **conductors** assigned to the trip; drivers and unauthorized staff receive `403`. Supports optimistic concurrency via `expected_status` (`409` on mismatch).'
+      operationId: updateAssistanceStatus
+      tags:
+      - Special Assistance
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Assistance request UUID
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAssistanceStatusRequest'
+      responses:
+        '200':
+          description: Assistance request status updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - assistance_request
+                properties:
+                  assistance_request:
+                    $ref: '#/components/schemas/AssistanceRequestDTO'
+        '400':
+          description: Invalid assistance request ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '401':
+          description: Unauthorized - Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '403':
+          description: Forbidden - Only assigned verified conductors may update assistance status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '404':
+          description: Assistance request not found (or not a confirmed bus request)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '409':
+          description: Optimistic concurrency conflict - `expected_status` does not match current status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceConflictError'
+        '422':
+          description: Invalid request payload, disallowed status transition, or missing/over-limit `notes`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+  /api/v1/assistance-requests/{id}/events:
+    get:
+      summary: List status audit events for a bus assistance request
+      description: Returns the append-only status transition timeline (`assistance_status_events`) for a confirmed bus assistance request, ordered chronologically.
+      operationId: getAssistanceEvents
+      tags:
+      - Special Assistance
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Assistance request UUID
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Assistance status events retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - request_id
+                - events
+                - count
+                properties:
+                  request_id:
+                    type: string
+                    format: uuid
+                  events:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AssistanceStatusEventDTO'
+                  count:
+                    type: integer
+                    example: 2
+        '400':
+          description: Invalid assistance request ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '401':
+          description: Unauthorized - Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '403':
+          description: Forbidden - Staff is not authorized for the request's trip
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '404':
+          description: Assistance request not found (or not a confirmed bus request)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistanceErrorResponse'
 components:
   securitySchemes:
     BearerAuth:
@@ -20804,6 +21564,10 @@ components:
         bus_booking_id:
           type: string
           format: uuid
+        scheduled_trip_id:
+          type: string
+          format: uuid
+          description: Scheduled trip UUID for matching passenger manifest and special assistance requests
         route_name:
           type: string
         boarding_stop:
@@ -20832,10 +21596,182 @@ components:
           type: string
           format: date-time
           nullable: true
+        total_fare:
+          type: number
+          format: double
+        passenger_name:
+          type: string
+        booking_reference:
+          type: string
+        payment_status:
+          type: string
         seats:
           type: array
           items:
             $ref: '#/components/schemas/BusBookingSeat'
+    AssistanceRequestDTO:
+      type: object
+      description: Confirmed bus assistance request returned to assigned staff clients (excludes internal pricing, assignment, and lounge position fields)
+      required:
+      - id
+      - scheduled_trip_id
+      - bus_booking_seat_id
+      - assistance_type
+      - status
+      - allowed_actions
+      - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        scheduled_trip_id:
+          type: string
+          format: uuid
+        trip_seat_id:
+          type: string
+          format: uuid
+          nullable: true
+        bus_booking_seat_id:
+          type: string
+          format: uuid
+        assistance_type:
+          type: string
+          enum:
+          - walking
+          - wheelchair
+          - boarding
+          - vision
+          - hearing
+          - other
+        notes:
+          type: string
+          maxLength: 300
+          nullable: true
+        status:
+          type: string
+          enum:
+          - requested
+          - acknowledged
+          - in_progress
+          - completed
+          - unable_to_assist
+          - cancelled
+        allowed_actions:
+          type: array
+          description: Permitted next status transitions for the caller (empty for drivers or terminal statuses)
+          items:
+            type: string
+            enum:
+            - acknowledged
+            - in_progress
+            - completed
+            - unable_to_assist
+        updated_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+    AssistanceStatusEventDTO:
+      type: object
+      description: Append-only audit event recording a Special Assistance status transition
+      required:
+      - id
+      - request_id
+      - new_status
+      - updated_by_role
+      - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        request_id:
+          type: string
+          format: uuid
+        previous_status:
+          type: string
+          nullable: true
+        new_status:
+          type: string
+          enum:
+          - draft
+          - requested
+          - acknowledged
+          - in_progress
+          - completed
+          - unable_to_assist
+          - cancelled
+          - expired
+        updated_by:
+          type: string
+          format: uuid
+          nullable: true
+        updated_by_role:
+          type: string
+          enum:
+          - system
+          - passenger
+          - conductor
+          - lounge_owner
+          - lounge_staff
+          - bus_owner
+        notes:
+          type: string
+          maxLength: 300
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+    UpdateAssistanceStatusRequest:
+      type: object
+      description: Payload to transition a bus assistance request status
+      required:
+      - new_status
+      properties:
+        expected_status:
+          type: string
+          description: Current expected status for optimistic concurrency checks (returns 409 if stale)
+          enum:
+          - requested
+          - acknowledged
+          - in_progress
+        new_status:
+          type: string
+          enum:
+          - acknowledged
+          - in_progress
+          - completed
+          - unable_to_assist
+        notes:
+          type: string
+          maxLength: 300
+          nullable: true
+          description: Optional operational note; required and non-empty when `new_status` is `unable_to_assist`
+    AssistanceConflictError:
+      type: object
+      required:
+      - error
+      - message
+      properties:
+        error:
+          type: string
+          example: status_conflict
+        message:
+          type: string
+          example: assistance status changed from requested to acknowledged
+        assistance_request:
+          $ref: '#/components/schemas/AssistanceRequestDTO'
+    AssistanceErrorResponse:
+      type: object
+      required:
+      - error
+      - message
+      properties:
+        error:
+          type: string
+        message:
+          type: string
   responses:
     BadRequest:
       description: Bad request - Invalid input
