@@ -15,13 +15,15 @@ import (
 type StaffBookingHandler struct {
 	bookingRepo       *database.AppBookingRepository
 	activeTripService *services.ActiveTripService
+	staffRepo         *database.BusStaffRepository
 }
 
 // NewStaffBookingHandler creates a new StaffBookingHandler
-func NewStaffBookingHandler(bookingRepo *database.AppBookingRepository, activeTripService *services.ActiveTripService) *StaffBookingHandler {
+func NewStaffBookingHandler(bookingRepo *database.AppBookingRepository, activeTripService *services.ActiveTripService, staffRepo *database.BusStaffRepository) *StaffBookingHandler {
 	return &StaffBookingHandler{
 		bookingRepo:       bookingRepo,
 		activeTripService: activeTripService,
+		staffRepo:         staffRepo,
 	}
 }
 
@@ -135,7 +137,13 @@ func (h *StaffBookingHandler) VerifyBookingByQR(c *gin.Context) {
 		if h.activeTripService != nil {
 			userCtx, exists := middleware.GetUserContext(c)
 			if exists {
-				activeTrip, _ := h.activeTripService.GetMyActiveTrip(userCtx.UserID.String())
+				staffLookupID := userCtx.UserID.String()
+				if h.staffRepo != nil {
+					if staff, err := h.staffRepo.GetByUserID(staffLookupID); err == nil && staff != nil {
+						staffLookupID = staff.ID
+					}
+				}
+				activeTrip, _ := h.activeTripService.GetMyActiveTrip(staffLookupID)
 				if activeTrip != nil {
 					for i := range allBusBookings {
 						if allBusBookings[i].ScheduledTripID == activeTrip.ScheduledTripID {
@@ -151,9 +159,9 @@ func (h *StaffBookingHandler) VerifyBookingByQR(c *gin.Context) {
 		if busBooking == nil {
 			for i := range allBusBookings {
 				status := allBusBookings[i].Status
-				if status != models.BusBookingCompleted && status != models.BusBookingCancelled && 
-				   status != models.BusBookingNoShow && status != models.BusBookingBoarded && 
-				   status != models.BusBookingCheckedIn {
+				if status != models.BusBookingCompleted && status != models.BusBookingCancelled &&
+					status != models.BusBookingNoShow && status != models.BusBookingBoarded &&
+					status != models.BusBookingCheckedIn {
 					busBooking = &allBusBookings[i]
 					break
 				}
@@ -180,6 +188,7 @@ func (h *StaffBookingHandler) VerifyBookingByQR(c *gin.Context) {
 	response := gin.H{
 		"valid":              true,
 		"bus_booking_id":     busBooking.ID,
+		"scheduled_trip_id":  busBooking.ScheduledTripID,
 		"route_name":         busBooking.RouteName,
 		"boarding_stop":      busBooking.BoardingStopName,
 		"alighting_stop":     busBooking.AlightingStopName,

@@ -414,8 +414,15 @@ func main() {
 		busOwnerRouteRepo,
 		logger,
 	)
-	staffBookingHandler := handlers.NewStaffBookingHandler(appBookingRepo, activeTripService)
+	staffBookingHandler := handlers.NewStaffBookingHandler(appBookingRepo, activeTripService, staffRepository)
 	logger.Info("✓ App booking system initialized")
+
+	// Initialize Special Assistance system
+	logger.Info("Initializing Special Assistance system...")
+	assistanceRepo := database.NewAssistanceRepository(sqlxDB.DB)
+	assistanceService := services.NewAssistanceService(assistanceRepo)
+	assistanceHandler := handlers.NewAssistanceHandler(assistanceService, logger)
+	logger.Info("✓ Special Assistance system initialized")
 
 	// ============================================================================
 	// BOOKING ORCHESTRATION SYSTEM (Intent → Payment → Confirm)
@@ -1275,6 +1282,22 @@ func main() {
 			staffBookings.POST("/no-show", staffBookingHandler.MarkNoShow)
 		}
 		logger.Info("👨‍✈️ Staff Booking routes registered successfully")
+
+		// ============================================================================
+		// SPECIAL ASSISTANCE ROUTES (Conductor & Driver Bus Assistance)
+		// ============================================================================
+		logger.Info("♿ Registering Special Assistance routes...")
+		assistanceGroup := v1.Group("")
+		assistanceGroup.Use(middleware.AuthMiddleware(jwtService))
+		{
+			logger.Info("  ✅ GET /api/v1/scheduled-trips/:id/assistance-requests - List trip assistance requests")
+			assistanceGroup.GET("/scheduled-trips/:id/assistance-requests", assistanceHandler.GetTripAssistanceRequests)
+			logger.Info("  ✅ PATCH /api/v1/assistance-requests/:id/status - Update assistance request status")
+			assistanceGroup.PATCH("/assistance-requests/:id/status", assistanceHandler.UpdateAssistanceStatus)
+			logger.Info("  ✅ GET /api/v1/assistance-requests/:id/events - List assistance status events")
+			assistanceGroup.GET("/assistance-requests/:id/events", assistanceHandler.GetAssistanceEvents)
+		}
+		logger.Info("♿ Special Assistance routes registered successfully")
 
 		// Permit-specific trip routes
 		permits.GET("/:id/trip-schedules", tripScheduleHandler.GetSchedulesByPermit)
